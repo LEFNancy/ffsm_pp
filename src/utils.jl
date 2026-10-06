@@ -142,30 +142,6 @@ end
 fmtg(x::Integer) = string(x)
 fmtg(x::Bool) = x ? "1" : "0"
 
-# ---- glibc math functions (the same used by the C++ binary), bound in __init__ ----
-const LIBM_POW = Ref{Ptr{Cvoid}}(C_NULL)
-const LIBM_EXP = Ref{Ptr{Cvoid}}(C_NULL)
-const LIBM_LOG = Ref{Ptr{Cvoid}}(C_NULL)
-
-function _init_libm()
-    h = try
-        Libdl.dlopen("libm.so.6")
-    catch
-        nothing
-    end
-    if h !== nothing
-        LIBM_POW[] = Libdl.dlsym(h, :pow)
-        LIBM_EXP[] = Libdl.dlsym(h, :exp)
-        LIBM_LOG[] = Libdl.dlsym(h, :log)
-    end
-end
-
-"C `pow` (glibc when available, otherwise Julia's ^)"
-@inline cpow(x::Real, y::Real) = LIBM_POW[] == C_NULL ? Float64(x)^Float64(y) :
-    ccall(LIBM_POW[], Cdouble, (Cdouble, Cdouble), Float64(x), Float64(y))
-@inline cexp(x::Real) = LIBM_EXP[] == C_NULL ? exp(Float64(x)) : ccall(LIBM_EXP[], Cdouble, (Cdouble,), Float64(x))
-@inline clog(x::Real) = LIBM_LOG[] == C_NULL ? log(Float64(x)) : ccall(LIBM_LOG[], Cdouble, (Cdouble,), Float64(x))
-
 "std::min semantics: (b < a) ? b : a  (no NaN propagation, unlike Base.min)"
 @inline cmin(a, b) = b < a ? b : a
 "std::max semantics: (a < b) ? b : a  (no NaN propagation, unlike Base.max)"

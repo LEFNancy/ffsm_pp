@@ -2,7 +2,7 @@
 
 julia_version = "1.13.1"
 manifest_format = "2.1"
-project_hash = "82a3b810ec5a4252be7cb257dfb376c7f2ac398a"
+project_hash = "3da713288efa26e4d8970ce1872408eb76f9f06b"
 
 [[deps.ASL_jll]]
 deps = ["Artifacts", "JLLWrappers", "Libdl"]
@@ -195,7 +195,7 @@ uuid = "8f5d6c58-4d21-5cfd-889c-e3ad7ee6a615"
 version = "1.2.3"
 
 [[deps.FFSMj]]
-deps = ["Dates", "Distributions", "EzXML", "Ipopt", "JuMP", "Libdl", "Printf", "Random", "StableRNGs", "ZipArchives", "Zlib_jll"]
+deps = ["Dates", "Distributions", "EzXML", "Ipopt", "JuMP", "Printf", "Random", "StableRNGs", "ZipArchives", "Zlib_jll"]
 path = "."
 uuid = "f8c185e1-48da-4171-a226-1c2fb774b2a8"
 version = "0.2.0"

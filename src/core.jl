@@ -156,9 +156,9 @@ function initMarketModule!(m)
             k1 = gpd(m, "k1", r2, sp, sy)
             pWo = gpd(m, "pl", WL2, sp, sy)
             stvalue = sl + sa
-            q1 = 1 / (1 + cpow(dl / da, 1 / psi) * (pl / pWo))
+            q1 = 1 / (1 + (dl / da)^(1 / psi) * (pl / pWo))
             p1 = 1 - q1
-            dc = cpow(q1 * cpow(da, (psi - 1) / psi) + p1 * cpow(dl, (psi - 1) / psi), psi / (psi - 1))
+            dc = (q1 * da^((psi - 1) / psi) + p1 * dl^((psi - 1) / psi))^(psi / (psi - 1))
             pc = (da / dc) * pWo + (dl / dc) * pl
             pw = (dl * pl + da * pWo) / (dl + da)
             k = k1 * sl
@@ -175,9 +175,9 @@ function initMarketModule!(m)
             eta = gpd(m, "eta", r2, pp, sy)
             pl = gpd(m, "pl", r2, pp, sy)
             pWo = gpd(m, "pl", WL2, pp, sy)
-            t1 = 1 / (1 + (cpow(sl / sa, 1 / eta)) * (pl / pWo))
+            t1 = 1 / (1 + ((sl / sa)^(1 / eta)) * (pl / pWo))
             r1 = 1 - t1
-            sc = cpow(t1 * cpow(sa, (eta - 1) / eta) + r1 * cpow(sl, (eta - 1) / eta), eta / (eta - 1))
+            sc = (t1 * sa^((eta - 1) / eta) + r1 * sl^((eta - 1) / eta))^(eta / (eta - 1))
             pc = (sa / sc) * pWo + (sl / sc) * pl
             pw = (sl * pl + sa * pWo) / (sl + sa)
             spd(m, t1, "t1", r2, pp, fy, true)
@@ -220,8 +220,8 @@ function runMarketModule!(m)
             pol_mktStr_d = gpd(m, "pol_mktStr_d", r2, sp)
             q1_polCorr = cmin(1.0, (q1 - 0.5) * pol_mktStr_d + 0.5)
             k = (1 + g1) * k_1
-            aa = (sigma / (sigma + 1)) * pc_1 * cpow(dc_1, -1 / sigma) * pol_d_1 / pol_d
-            gg = dc_1 * cpow(pc_1 * pol_d_1, -sigma)
+            aa = (sigma / (sigma + 1)) * pc_1 * dc_1^(-1 / sigma) * pol_d_1 / pol_d
+            gg = dc_1 * (pc_1 * pol_d_1)^(-sigma)
             spd(m, k, "k", r2, sp)
             spd(m, aa, "aa", r2, sp, DATA_NOW, true)
             spd(m, gg, "gg", r2, sp, DATA_NOW, true)
@@ -257,8 +257,8 @@ function runMarketModule!(m)
             gamma_d = in_d > in_d_1 ? gamma_d_incr : gamma_d_decr
             in_ratio = inv / in_1
             in_d_ratio = useDeathTimber ? cmax(min_in_d, in_d) / cmax(min_in_d, in_d_1) : 1.0
-            ff = sc_1 * cpow((pc_1 - omega * Pct_1) * pol_s_1, -sigma) * cpow(in_ratio, gamma) * cpow(in_d_ratio, gamma_d) * cpow(pol_s, sigma)
-            bb = cpow(ff, -1.0 / sigma) * (sigma / (sigma + 1.0))
+            ff = sc_1 * ((pc_1 - omega * Pct_1) * pol_s_1)^(-sigma) * in_ratio^gamma * in_d_ratio^gamma_d * pol_s^sigma
+            bb = ff^(-1.0 / sigma) * (sigma / (sigma + 1.0))
             spd(m, bb, "bb", r2, pp, DATA_NOW, true)
             spd(m, ff, "ff", r2, pp, DATA_NOW, true)
             spd(m, sigma, "sigma", r2, pp, DATA_NOW, true)
@@ -568,7 +568,7 @@ function getVHaByYear(m, px::Pixel, ft::Int, year::Integer, extraBiomass_ratio::
     cumTP_max = px.cumTp_exp[ft][nDc]
     time_elapsed = year - cumTP_max
     volHa_max = px.cumTp_exp[ft][nDc]  # as in the C++ code (it uses cumTp_exp, not vHa_exp)
-    return volHa_max * cpow(1 - mortCoeff, time_elapsed) * (1 + extraBiomass_ratio)
+    return volHa_max * (1 - mortCoeff)^time_elapsed * (1 + extraBiomass_ratio)
 end
 
 function runManagementModule!(m)
@@ -723,7 +723,7 @@ function runManagementModule!(m)
                                 carbonRef = futureCarbonRef[j][y+1]
                                 expectedVHa_y = getVHaByYear(m, px, j, y, futureExtraBiomass_ratio[j][y+1], regId)
                                 carbonPayment_y = carbonPrice_y * ir * (co2content_inventory * expectedVHa_y - carbonRef)
-                                raw_amount_carbon += carbonPayment_y * cpow(1 + ir, cumTp_u - y)
+                                raw_amount_carbon += carbonPayment_y * (1 + ir)^(cumTp_u - y)
                                 y += 1
                             end
                             raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * appm[pi, j, u]
@@ -789,7 +789,7 @@ function runManagementModule!(m)
                         while y <= cumTp_u
                             expectedVHa_y = getVHaByYear(m, px, j, y, futureExtraBiomass_ratio[j][y+1], regId)
                             carbonPayment_y = carbonPrice_y * ir * (co2content_inventory * expectedVHa_y - FutureCarbonContent_opt[y+1])
-                            raw_amount_carbon += carbonPayment_y * cpow(1 + ir, cumTp_u - y)
+                            raw_amount_carbon += carbonPayment_y * (1 + ir)^(cumTp_u - y)
                             y += 1
                         end
                         vHa = px.vHa_exp[j][u]
@@ -1100,7 +1100,7 @@ function computeCumulativeData!(m)
                             vHa_u = rd("entryVolHa", j, 0, thisYear)
                             mort = 0.0
                         else
-                            mort = 1 - cpow(1 - cmin(rd("mortCoef", j, u - 1, thisYear) * mortCoef_multiplier_now + pathMort_now + additionalMortality_now, 1.0), tp)
+                            mort = 1 - (1 - cmin(rd("mortCoef", j, u - 1, thisYear) * mortCoef_multiplier_now + pathMort_now + additionalMortality_now, 1.0))^tp
                             beta = rd("betaCoef", j, u, thisYear) * betaCoef_multiplier_now
                             vHa_u = vHa_temp[u-1] * beta * (1 - mort)
                         end
@@ -1116,7 +1116,7 @@ function computeCumulativeData!(m)
                                 vHa_u_exp = rd("entryVolHa", j, 0, firstYear)
                                 mort_exp = 0.0
                             else
-                                mort_exp = 1 - cpow(1 - cmin(rd("mortCoef", j, u - 1, firstYear) * mortCoef_multiplier_t0 + pathMort_t0 + additionalMortality_t0, 1.0), tp_exp)
+                                mort_exp = 1 - (1 - cmin(rd("mortCoef", j, u - 1, firstYear) * mortCoef_multiplier_t0 + pathMort_t0 + additionalMortality_t0, 1.0))^tp_exp
                                 beta_exp = rd("betaCoef", j, u, firstYear) * betaCoef_multiplier_t0
                                 vHa_u_exp = vHa_exp_temp[u-1] * beta_exp * (1 - mort_exp)
                             end
@@ -1135,12 +1135,12 @@ function computeCumulativeData!(m)
                                 vHa_u_exp = vHa_u_fullExp * expType + vHa_u_noExp * (1 - expType)
                                 mort_exp = 0.0
                             else
-                                mort_noExp = 1 - cpow(1 - cmin(1.0, rd("mortCoef", j, u - 1, thisYear) * mortCoef_multiplier_now + pathMort_now + additionalMortality_now), tp_noExp)
+                                mort_noExp = 1 - (1 - cmin(1.0, rd("mortCoef", j, u - 1, thisYear) * mortCoef_multiplier_now + pathMort_now + additionalMortality_now))^tp_noExp
                                 mortCoef_multiplier_dynamic = getMultiplier(m, px, "mortCoef_multiplier", ft, yDyn)
                                 pathMort_dynamic = getPathMortality(m, px, ft, dc, yDyn)
                                 am_mult_dyn = rd("additionalMortality_multiplier", j, u, yDyn)
                                 additionalMortality_dynamic = getSTData(m, px, "additionalMortality", ft, yDyn, dc, 0.0) * am_mult_dyn
-                                mort_fullExp = 1 - cpow(1 - cmin(1.0, rd("mortCoef", j, u - 1, yDyn) * mortCoef_multiplier_dynamic + pathMort_dynamic + additionalMortality_dynamic), tp_fullExp)
+                                mort_fullExp = 1 - (1 - cmin(1.0, rd("mortCoef", j, u - 1, yDyn) * mortCoef_multiplier_dynamic + pathMort_dynamic + additionalMortality_dynamic))^tp_fullExp
                                 beta_noExp = rd("betaCoef", j, u, thisYear) * betaCoef_multiplier_now
                                 yB = yint(thisYear + ceil(cumTp_u))
                                 betaCoef_multiplier_dynamic = getMultiplier(m, px, "betaCoef_multiplier", ft, yB)
@@ -1512,7 +1512,7 @@ function computeEconomicBalances!(m)
             Pct = carbonPrice * intRate
             omega = gpd(m, "co2content_products", regId, p) / 1000
             bb = gpd(m, "bb", regId, p)
-            surplus_prod = pc * sc - (bb * cpow(sc, (sigma + 1) / sigma) + sc * omega * Pct)
+            surplus_prod = pc * sc - (bb * sc^((sigma + 1) / sigma) + sc * omega * Pct)
             spd(m, polBal_mktDirInt_s, "polBal_mktDirInt_s", regId, p, DATA_NOW, true)
             spd(m, surplus_prod, "surplus_prod", regId, p, DATA_NOW, true)
         end
@@ -1531,8 +1531,8 @@ function computeEconomicBalances!(m)
             polBal_mktDirInt_d = pc * (pol_d - 1) * dc
             polBal_trSub = mm * (pol_trSub - 1) * sl
             trs = 0.5
-            surplus_cons = pc_1 * pol_d_1 * cpow(dc_1, -1 / sigma) * cpow(pol_d, -1) * (sigma / (sigma + 1)) *
-                           (cpow(dc, (sigma + 1) / sigma) - cpow(trs * dc0, (sigma + 1) / sigma)) - (dc - trs * dc0) * pc
+            surplus_cons = pc_1 * pol_d_1 * dc_1^(-1 / sigma) * pol_d^(-1) * (sigma / (sigma + 1)) *
+                           (dc^((sigma + 1) / sigma) - (trs * dc0)^((sigma + 1) / sigma)) - (dc - trs * dc0) * pc
             spd(m, polBal_mktDirInt_d, "polBal_mktDirInt_d", regId, p, DATA_NOW, true)
             spd(m, polBal_trSub, "polBal_trSub", regId, p, DATA_NOW, true)
             spd(m, surplus_cons, "surplus_cons", regId, p, DATA_NOW, true)

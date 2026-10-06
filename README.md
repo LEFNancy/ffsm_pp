@@ -36,7 +36,7 @@ to the folder given by the `outputDirname` setting (`data/output/`).
 | File | Content | C++ equivalent |
 |---|---|---|
 | `src/FFSM.jl` | module definition | |
-| `src/utils.jl` | messages, conversions and C-compatible helpers | `BaseClass` |
+| `src/utils.jl` | messages, conversions and C-compatible helpers (`cmin`/`cmax`, `%g` formatting) | `BaseClass` |
 | `src/rng.jl` | random generator: a `StableRNG` seeded with the `randomSeed` setting (or random with `newRandomSeed`) | `<random>` |
 | `src/odsreader.jl` | ODS (content.xml) reader | `ModelData::loadInput`, `LLData`, `InputNode` |
 | `src/datamap.jl` | the forest/product data maps, including prefix queries | `std::map<string,vector<double>>` |
@@ -72,8 +72,10 @@ closely, including several of its peculiarities:
   C++ outputs; the results are now statistically equivalent, not identical, to the C++ ones. The
   expectation types are drawn from a normal truncated to [0, 1]: the C++ `normSample` applied only the upper
   bound, as it compared the lower bound 0 with `NULL` (no bound), and gave a few slightly negative values.
-- **Arithmetic.** Floating-point expressions keep the C++ evaluation order, `pow`/`exp`/`log` are
-  glibc's, and `std::min`/`std::max` keep their NaN behaviour (`cmin`/`cmax`).
+- **Arithmetic.** Floating-point expressions keep the C++ evaluation order and `std::min`/`std::max` keep
+  their NaN behaviour (`cmin`/`cmax`). Up to v0.2 `pow`/`exp`/`log` were glibc's, as in the C++ binary; they
+  are now Julia's `^`/`exp`/`log`, which give the same results on every platform (they can differ from glibc
+  in the last bit).
 - **Known C++ behaviours that are reproduced:** the `pixelIds` layer stays empty, the end-of-init
   output is an "early" print (no debug pixel values for the first optimisation-free year), the
   area of the first diameter class of the destination type in `loadExogenousForestLayers` takes

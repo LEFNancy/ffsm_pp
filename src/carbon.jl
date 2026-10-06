@@ -25,7 +25,7 @@ function _findMap(d::Dict, k)
     return d[k]
 end
 
-getRemainingStock(initialValue::Float64, halfLife::Float64, years::Real) = initialValue * cexp(-(clog(2.0) / halfLife) * years)
+getRemainingStock(initialValue::Float64, halfLife::Float64, years::Real) = initialValue * exp(-(log(2.0) / halfLife) * years)
 
 function getStock(m, regId::Integer, stock_type::Integer)
     C = m.CBAL

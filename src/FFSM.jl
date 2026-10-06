@@ -8,7 +8,7 @@ with `julia --project=. ffsm.jl -s scenarioName`.
 """
 module FFSM
 
-using Printf, Dates, Libdl, Random
+using Printf, Dates, Random
 using StableRNGs: StableRNG
 using Distributions: Normal, truncated
 using EzXML, ZipArchives
@@ -28,7 +28,5 @@ include("market.jl")
 include("core.jl")
 include("output.jl")
 include("run.jl")
-
-__init__() = _init_libm()
 
 end # module

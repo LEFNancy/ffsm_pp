@@ -131,7 +131,6 @@ The random draws are seeded with the `randomSeed` setting, unless `newRandomSeed
 """
 function runModel(inputFile::AbstractString, scenarioName::AbstractString = ""; hsllib = nothing, settings = Dict{String,Any}(),
                   ipoptOptions = Dict{String,Any}())
-    _init_libm()
     m = FFSMModel(inputFile, scenarioName; hsllib = hsllib, settings = settings, ipoptOptions = ipoptOptions)
     println("Using base directory: ", m.baseDirectory)
     m.MD.tables = loadInput(m.inputFileName, m.baseDirectory)

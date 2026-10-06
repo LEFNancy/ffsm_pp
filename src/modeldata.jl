@@ -810,7 +810,7 @@ end
 function calculateAnnualisedEquivalent(amount::Float64, years::Integer, ir::Float64)
     years < 0 && return 0.0
     years == 0 && return amount
-    return amount * ir / (cpow(1.0 + ir, years) - 1.0)
+    return amount * ir / ((1.0 + ir)^years - 1.0)
 end
 calculateAnnualisedEquivalent(amount::Float64, years::Float64, ir::Float64) =
     calculateAnnualisedEquivalent(amount, unsafe_trunc(Int, ceil(years)), ir)
