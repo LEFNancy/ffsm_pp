@@ -35,9 +35,31 @@ CoreState() = CoreState(0, 0, 0, 0, Int[], String[], String[], String[], String[
 @inline gfd(m, t, r, ft, fd, y = DATA_NOW) = getForData(m, t, r, ft, fd, y)
 @inline spd(m, v, t, r, p, y = DATA_NOW, allowCreate = false, fd = "") = setProdData!(m, v, t, r, p, y, allowCreate, fd)
 @inline sfd(m, v, t, r, ft, fd, y = DATA_NOW, allowCreate = false) = setForData!(m, v, t, r, ft, fd, y, allowCreate)
-@inline app(m, pr, ft, dc) = assessProdPossibility(m.MD, pr, ft, dc)
-"app() as a double (as when the C++ bool is used in arithmetic)"
-@inline appf(m, pr, ft, dc) = app(m, pr, ft, dc) ? 1.0 : 0.0
+"Share of the volume of the ft/dc usable for the primary product (0 if not possible, `share` column of the forToProd table).
+Where the C++ code used assessProdPossibility() as a 0/1 coefficient."
+@inline aps(m, pr, ft, dc) = getProdShare(m.MD, pr, ft, dc)
+
+"""
+Value per m³ of the timber of a ft/dc: its volume is allocated to the primary products in decreasing order of price,
+each product up to its share of the volume. With all shares at 1 this is the price of the best product (the
+original rule); for a mixed forest type whose hardwood and softwood have share 0.5 each it is the share-weighted
+mean of their prices. Products with a non-positive price are not used.
+Returns the value and the share of the volume used.
+"""
+function shareWeightedTimberValue(prices::AbstractVector{Float64}, shares::AbstractVector{Float64})
+    value = 0.0
+    used = 0.0
+    remaining = 1.0
+    for i in sortperm(prices; rev = true)
+        (remaining > 0.0 && prices[i] > 0.0) || break
+        shares[i] > 0.0 || continue
+        x = min(shares[i], remaining)
+        value += x * prices[i]
+        used += x
+        remaining -= x
+    end
+    return value, used
+end
 
 "C++ conversion of a double to an int function argument (truncation toward zero)"
 @inline yint(x::Real) = unsafe_trunc(Int, x)
@@ -365,7 +387,8 @@ function allocateHarvesting!(m, total_st::Vector{Float64}, regId::Integer)
                 end
                 for ap in allocable
                     share = s != 0 ? total_st[ap] / s : 0.0
-                    allocated = cmin(total_st[ap], deathTimber * share)
+                    # a product can't take more than its share of the ft/dc volume (forToProd `share`, 1 for the non-mixed ft)
+                    allocated = cmin(total_st[ap], deathTimber * cmin(share, aps(m, c.priProducts[ap], ft, dc)))
                     deathTimberInventory_incrOrAdd!(MD, key, -allocated)
                     total_st[ap] -= allocated
                 end
@@ -448,7 +471,8 @@ function runBiologicalModule!(m)
                     hr_byPrd = Float64[]
                     for (pi, pp) in enumerate(c.priProducts)
                         st, inv = st_in[pi]
-                        hr_pr = inv != 0 ? appf(m, pp, ft, dc) * st / inv : 0.0
+                        # the harvesting for a product is shared among the ft/dc in proportion to their usable volume (share * vol)
+                        hr_pr = inv != 0 ? aps(m, pp, ft, dc) * st / inv : 0.0
                         push!(hr_byPrd, hr_pr)
                         hr += hr_pr
                     end
@@ -644,7 +668,8 @@ function runManagementModule!(m)
                   gpd(m, "sl", regId, pp), gpd(m, "sa", regId, pp)) for pp in c.priProducts]
         fhf = [gfd(m, "finalHarvestFlag", regId, ft, dc) for ft in fTypes, dc in dClasses]
         co2inv = [gfd(m, "co2content_inventory", r2, ft, "", DATA_NOW) / 1000 for ft in fTypes]
-        appm = [appf(m, pp, ft, dc) for pp in c.priProducts, ft in fTypes, dc in dClasses]
+        appm = [aps(m, pp, ft, dc) for pp in c.priProducts, ft in fTypes, dc in dClasses]
+        pw_exp_v = zeros(length(c.priProducts))
         function futPrices(pi, fy)
             k = (pi, fy)
             v = get(prices, k, nothing)
@@ -711,31 +736,33 @@ function runManagementModule!(m)
                         pl = plv * pol_s
                         worldCurPrice = plw * pol_s * pol_s
                         worldFutPrice = worldFutPrice0 * pol_s_fut
-                        pw_exp = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
-                        raw_amount = finalHarvestFlag * pw_exp * vHa * appm[pi, j, u]
-                        anualised_amount_timber = calculateAnnualisedEquivalent(raw_amount, cumTp_u, ir)
-                        anualised_amount = anualised_amount_timber
-                        raw_amount_carbon = 0.0
-                        if flagHartman == "EXO"
-                            carbonPrice_y = carbonPrice_NOW
-                            y = 0
-                            while y < cumTp_u
-                                carbonRef = futureCarbonRef[j][y+1]
-                                expectedVHa_y = getVHaByYear(m, px, j, y, futureExtraBiomass_ratio[j][y+1], regId)
-                                carbonPayment_y = carbonPrice_y * ir * (co2content_inventory * expectedVHa_y - carbonRef)
-                                raw_amount_carbon += carbonPayment_y * (1 + ir)^(cumTp_u - y)
-                                y += 1
-                            end
-                            raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * appm[pi, j, u]
+                        pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
+                    end
+                    # timber value of the ft/dc: share-weighted allocation of its volume to the products (the best product when all shares are 1)
+                    timberValue, usedShare = shareWeightedTimberValue(pw_exp_v, view(appm, :, j, u))
+                    raw_amount = finalHarvestFlag * timberValue * vHa
+                    anualised_amount_timber = calculateAnnualisedEquivalent(raw_amount, cumTp_u, ir)
+                    anualised_amount = anualised_amount_timber
+                    raw_amount_carbon = 0.0
+                    if flagHartman == "EXO"
+                        carbonPrice_y = carbonPrice_NOW
+                        y = 0
+                        while y < cumTp_u
+                            carbonRef = futureCarbonRef[j][y+1]
+                            expectedVHa_y = getVHaByYear(m, px, j, y, futureExtraBiomass_ratio[j][y+1], regId)
+                            carbonPayment_y = carbonPrice_y * ir * (co2content_inventory * expectedVHa_y - carbonRef)
+                            raw_amount_carbon += carbonPayment_y * (1 + ir)^(cumTp_u - y)
+                            y += 1
                         end
-                        anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
-                        anualised_amount += anualised_amount_carbon
-                        if anualised_amount > expReturns
-                            expReturns = anualised_amount
-                            optDc = u - 1
-                            expReturns_carbon = anualised_amount_carbon
-                            expReturns_timber = anualised_amount_timber
-                        end
+                        raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * usedShare
+                    end
+                    anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
+                    anualised_amount += anualised_amount_carbon
+                    if anualised_amount > expReturns
+                        expReturns = anualised_amount
+                        optDc = u - 1
+                        expReturns_carbon = anualised_amount_carbon
+                        expReturns_timber = anualised_amount_timber
                     end
                 end
                 if flagHartman == "NONE" || flagHartman == "EXO"
@@ -794,24 +821,27 @@ function runManagementModule!(m)
                         end
                         vHa = px.vHa_exp[j][u]
                         finalHarvestFlag = gfd(m, "finalHarvestFlag", regId, ft, dc)
-                        for pp in c.priProducts
+                        for (pi, pp) in enumerate(c.priProducts)
                             pl = gpd(m, "pl", regId, pp)
                             worldCurPrice = gpd(m, "pl", WL2, pp)
                             worldFutPrice = gpd(m, "pl", WL2, pp, yint(thisYear + cumTp_u))
                             sl = gpd(m, "sl", regId, pp)
                             sa = gpd(m, "sa", regId, pp)
-                            pw_exp = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
-                            raw_amount = finalHarvestFlag * pw_exp * vHa * appf(m, pp, ft, dc)
-                            anualised_amount_timber = calculateAnnualisedEquivalent(raw_amount, cumTp_u, ir)
-                            raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * appf(m, pp, ft, dc)
-                            anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
-                            anualised_amount = anualised_amount_timber + anualised_amount_carbon
-                            if anualised_amount >= expReturns_hartman
-                                expReturns_hartman = anualised_amount
-                                expReturns_carbon_hartman = anualised_amount_carbon
-                                expReturns_timber_hartman = anualised_amount_timber
-                                optDc_hartman = u - 1
-                            end
+                            pw_exp_v[pi] = _computeExpectedPrice(pl, worldCurPrice, worldFutPrice, sl, sa, px.expTypePrices)
+                        end
+                        # as in the non-Hartman case: share-weighted allocation of the volume to the products
+                        # (the C++ code added the pickling term once for each obtainable product)
+                        timberValue, usedShare = shareWeightedTimberValue(pw_exp_v, view(appm, :, j, u))
+                        raw_amount = finalHarvestFlag * timberValue * vHa
+                        anualised_amount_timber = calculateAnnualisedEquivalent(raw_amount, cumTp_u, ir)
+                        raw_amount_carbon += pickling * carbonPrice_y * finalHarvestFlag * vHa * usedShare
+                        anualised_amount_carbon = calculateAnnualisedEquivalent(raw_amount_carbon, cumTp_u, ir)
+                        anualised_amount = anualised_amount_timber + anualised_amount_carbon
+                        if anualised_amount >= expReturns_hartman
+                            expReturns_hartman = anualised_amount
+                            expReturns_carbon_hartman = anualised_amount_carbon
+                            expReturns_timber_hartman = anualised_amount_timber
+                            optDc_hartman = u - 1
                         end
                     end
                     push!(px.expectedAnnualIncome_timber, expReturns_timber_hartman)
@@ -1241,8 +1271,9 @@ function getAvailableAliveTimber(m, primProd::Vector{String}, regId::Integer)
     for (i, ft) in enumerate(getForTypeIds(MD)), (u, dc) in enumerate(MD.diamClasses)
         possible = any(pp -> assessProdPossibility(MD, pp, ft, dc), primProd)
         if possible
+            share = getProdGroupShare(MD, primProd, ft, dc)
             for px in regPx
-                toReturn += px.vol_l[i][u] * px.avalCoef[i]
+                toReturn += share * px.vol_l[i][u] * px.avalCoef[i]
             end
         end
     end
@@ -1260,7 +1291,7 @@ function computeInventary!(m)
         regPx = regPixels(m, REG)
         in_reg = zeros(length(c.priProducts))
         in_deathTimber_reg = zeros(length(c.priProducts))
-        appv = [appf(m, pp, ft, dc) for pp in c.priProducts, ft in c.fTypes, dc in c.dClasses]
+        appv = [aps(m, pp, ft, dc) for pp in c.priProducts, ft in c.fTypes, dc in c.dClasses]
         for px in regPx
             for pp in eachindex(c.priProducts)
                 inv = 0.0

@@ -27,6 +27,7 @@ struct ForToProd
     forType::String
     dClass::String
     maxYears::Int
+    share::Float64      # share of the ft/dc volume usable for this product (e.g. 0.5 for the hard/softwood of the mixed forest types). Optional column, default 1
 end
 
 mutable struct ForType
@@ -422,9 +423,13 @@ getPathMortalityRule(MD::ModelData, ft::AbstractString, dc::AbstractString) =
 function _setF2P!(MD::ModelData, table::LLData)
     empty!(MD.forToProdVector)
     empty!(MD.forToProdIndex)
+    hasShare = haskey(table.hIndex, "share")
     for i in 1:nrecords(table)
+        shareStr = hasShare ? getData(table, i, "share") : ""
+        share = shareStr == "" ? 1.0 : s2d(shareStr, true)
+        (0.0 < share <= 1.0) || msgOut(MSG_CRITICAL_ERROR, "In table $(table.tableName) the share of the volume usable for a product must be in (0,1], found $share at record $i.")
         f = ForToProd(getData(table, i, "product"), getData(table, i, "forType"), getData(table, i, "dClass"),
-            s2i(getData(table, i, "maxYears")))
+            s2i(getData(table, i, "maxYears")), share)
         push!(MD.forToProdVector, f)
         k = (f.product, f.forType, f.dClass)
         haskey(MD.forToProdIndex, k) || (MD.forToProdIndex[k] = length(MD.forToProdVector))
@@ -443,6 +448,25 @@ end
 
 assessProdPossibility(MD::ModelData, prod::AbstractString, ft::AbstractString, dc::AbstractString) =
     haskey(MD.forToProdIndex, (prod, ft, dc))
+
+"Share of the volume of a ft/dc usable for a primary product (0 if the product can't be obtained from it)"
+function getProdShare(MD::ModelData, prod::AbstractString, ft::AbstractString, dc::AbstractString)
+    i = get(MD.forToProdIndex, (prod, ft, dc), 0)
+    return i == 0 ? 0.0 : MD.forToProdVector[i].share
+end
+
+"""
+Share of the volume of a ft/dc usable for at least one of a group of primary products: min(1, sum of the shares).
+The shares lower than 1 (e.g. hardwood and softwood of a mixed forest type) are parts of the volume, while a
+product with share 1 can use the whole volume.
+"""
+function getProdGroupShare(MD::ModelData, prods::AbstractVector{<:AbstractString}, ft::AbstractString, dc::AbstractString)
+    s = 0.0
+    for pp in prods
+        s += getProdShare(MD, pp, ft, dc)
+    end
+    return min(1.0, s)
+end
 
 function getMaxYearUsableDeathTimber(MD::ModelData)
     maxMaxYears = 0
@@ -848,8 +872,9 @@ function getAvailableDeathTimber(m, primProd::AbstractVector{<:AbstractString}, 
             end
         end
         if possible
+            share = getProdGroupShare(MD, primProd, ft, dc)
             for y in year:-1:(year - maxYears + 1)
-                toReturn += get(MD.deathTimberInventory, (y, regId, ft, dc), 0.0)
+                toReturn += share * get(MD.deathTimberInventory, (y, regId, ft, dc), 0.0)
             end
         end
     end
