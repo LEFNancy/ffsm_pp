@@ -83,6 +83,16 @@ end
     @test FFSM.getTimedData(m, v, 2005) == 1.0
     @test FFSM.getTimedData(m, v, 2030) == 3.0
 
+    # selling dead timber: it leaves the dead biomass pool and emits as the harvesting of alive trees (forest operations)
+    key = (m.SCD.year, 11001, "Fut_Con")
+    pool0 = get(m.CBAL.deathBiomassInventory, key, 0.0)
+    em0 = FFSM.getCumSavedEmissions(m, 11001, FFSM.EM_FOROP)
+    stock0 = FFSM.getStock(m, 11001, FFSM.STOCK_INV)
+    FFSM.registerDeathTimberSale!(m, 2.0, 11001, "Fut_Con")
+    @test m.CBAL.deathBiomassInventory[key] ≈ pool0 - 2.0
+    @test FFSM.getCumSavedEmissions(m, 11001, FFSM.EM_FOROP) ≈ em0 - getForData(m, "forOperEmissions", 11001, "Fut_Con", "") * 2.0 / 1000
+    @test FFSM.getStock(m, 11001, FFSM.STOCK_INV) ≈ stock0 - getForData(m, "co2content_inventory", 11001, "Fut_Con", "") * 2.0 / 1000
+
     # random seeding: the same randomSeed gives the same run, another randomSeed or newRandomSeed a different one
     m2 = run()
     @test expTypes(m2) == expTypes(m)

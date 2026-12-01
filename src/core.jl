@@ -367,7 +367,7 @@ function runMarketModule!(m)
 end
 
 "Allocate the total supply first to the usable death timber (newer to older years, higher to smaller dc) and return the remaining part, that comes from harvesting.
-The allocated dead timber is removed from both the usable death timber inventory and the dead biomass carbon pool."
+The allocated dead timber is removed from the usable death timber inventory and registered in the carbon module (see `registerDeathTimberSale!`)."
 function allocateHarvesting!(m, total_st::Vector{Float64}, regId::Integer)
     c = m.core
     MD = m.MD
@@ -391,9 +391,8 @@ function allocateHarvesting!(m, total_st::Vector{Float64}, regId::Integer)
                     # a product can't take more than its share of the ft/dc volume (forToProd `share`, 1 for the non-mixed ft)
                     allocated = cmin(total_st[ap], deathTimber * cmin(share, aps(m, c.priProducts[ap], ft, dc)))
                     deathTimberInventory_incrOrAdd!(MD, key, -allocated)
-                    # the sold dead timber leaves also the dead biomass carbon pool (STOCK_INV), as it is accounted in the products:
-                    # registered as a negative stock of the current year, that then decays at the same rate as the pool
-                    _incrOrAdd!(m.CBAL.deathBiomassInventory, (currentYear, regId, ft), -allocated)
+                    # carbon: forest operation emissions and removal from the dead biomass pool (STOCK_INV)
+                    allocated > 0 && registerDeathTimberSale!(m, allocated, regId, ft)
                     total_st[ap] -= allocated
                 end
             end

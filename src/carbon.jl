@@ -135,6 +135,17 @@ function registerHarvesting!(m, value::Float64, regId::Integer, fType::AbstractS
     _incrOrAdd!(m.CBAL.deathBiomassExtra, (m.SCD.year, regId, String(fType)), value * extraBiomass_ratio)
 end
 
+"""
+Register the sale of dead timber (Mm^3): its extraction emits as the harvesting of alive trees (forest operations) and it
+leaves the dead biomass pool, as it is accounted in the products. It is registered as a negative stock of the selling year,
+decaying as the rest of the pool. Its extra biomass is not registered again, as it entered the pool with the mortality.
+"""
+function registerDeathTimberSale!(m, value::Float64, regId::Integer, fType::AbstractString)
+    convCoeff = getForData(m, "forOperEmissions", regId, fType, "")
+    addSavedEmissions!(m, -convCoeff * value / 1000, regId, EM_FOROP)
+    _incrOrAdd!(m.CBAL.deathBiomassInventory, (m.SCD.year, regId, String(fType)), -value)
+end
+
 function registerDeathBiomass!(m, value::Float64, regId::Integer, fType::AbstractString)
     key = (m.SCD.year, regId, String(fType))
     extraBiomass_ratio = getForData(m, "extraBiomass_ratio", regId, fType, "", DATA_NOW)
