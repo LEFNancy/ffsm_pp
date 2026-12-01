@@ -47,6 +47,10 @@ function checkInvariants(m; fixedArea = true, pixelArea = fixedArea)
             @test isfinite(pl) && pl > 0
         end
         @test all([isfinite(getForData(m, "vol", r, ft, DIAM_ALL, y)) && getForData(m, "vol", r, ft, DIAM_ALL, y) >= 0 for ft in fts(m)])
+        # the dead biomass carbon pool receives the mortality, less the dead timber sold (st_fromFor - st_fromHarv)
+        mortality = getForData(m, "vMort", r, FT_ALL, DIAM_ALL, y) + getForData(m, "vMortAdd", r, FT_ALL, DIAM_ALL, y)
+        soldDeadTimber = sum(getProdData(m, "st_fromFor", r, p, y) - getProdData(m, "st_fromHarv", r, p, y) for p in priPr(m))
+        @test sum(get(m.CBAL.deathBiomassInventory, (y, r, ft), 0.0) for ft in fts(m)) ≈ mortality - soldDeadTimber rtol = 1e-8
     end
     # pixel level (last year): the harvested volume by product adds up to the harvested volume
     hvp = sum(sum(sum(x) for x in v) for px in allPx(m) for v in px.hVol_byPrd)
@@ -388,8 +392,10 @@ end
         dead(x, y) = getForData(x, "usableDeadTimber", 11001, "", "", y)
         @test dead(m, 2018) > dead(mw, 2018)
         @test dead(m, 2018) > 0.1 * dead(m, 2016)
-        # carbon stock of the inventory (alive + dead biomass) increases with the windstorm (dead biomass)
-        @test sum(getStock(m, r, STOCK_INV) for r in REGIONS) > sum(getStock(B, r, STOCK_INV) for r in REGIONS)
+        # carbon stock of the inventory (alive + dead biomass): the dead biomass that is not sold stays in the pool,
+        # the sold one leaves it (it replaces alive harvest), and the killed trees no longer grow: a small change only
+        # (it was increasing before the sold dead timber was removed from the pool, as it was counted twice)
+        @test within(relchange(sum(getStock(m, r, STOCK_INV) for r in REGIONS), sum(getStock(B, r, STOCK_INV) for r in REGIONS)), -0.02, 0.02)
     end
     selected("t_pathogen") && @testset "t_pathogen" begin
         m = runScenario("t_pathogen")
