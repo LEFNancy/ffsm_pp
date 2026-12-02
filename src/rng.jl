@@ -7,18 +7,27 @@
 # scenario give the same results, unless `newRandomSeed` is true: then the seed is drawn from the system entropy and every run is different (the seed is printed in the log, to
 # reproduce the run by setting it as `randomSeed`).
 
+"Seed used when the input file has no `randomSeed` setting (e.g. the input files written for the C++ version)"
+const DEFAULT_RANDOM_SEED = 123
+
 """
     initRng!(m)
 
 Seed the random number generator of the model: with the `randomSeed` setting, or with a random seed when the
 `newRandomSeed` setting is true (in that case a random number is also appended to the scenario name, as in the
 C++ code, so that the outputs of different runs don't overwrite each other).
+`randomSeed` is optional, for the input files written for the C++ version: when it is missing the seed is
+`DEFAULT_RANDOM_SEED`, with a warning.
 """
 function initRng!(m)
     if getBoolSetting(m, "newRandomSeed")
         seed = rand(Random.RandomDevice(), UInt32)
         m.rng = StableRNG(seed)
         m.scenarioName = m.scenarioName * "_" * i2s(rand(m.rng, 1:1_000_000))
+    elseif !haskey(m.MD.settingsIndex, ("randomSeed", WORLD))
+        seed = DEFAULT_RANDOM_SEED
+        msgOut(MSG_WARNING, "No randomSeed setting in the input file, using the default seed $seed. Add a randomSeed row (int) to the settings table to set it.")
+        m.rng = StableRNG(seed)
     else
         seed = getIntSetting(m, "randomSeed")
         seed < 0 && msgOut(MSG_CRITICAL_ERROR, "The randomSeed setting must be a non negative integer (got $seed).")
